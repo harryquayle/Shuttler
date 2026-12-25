@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Library rota</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Rota">
+<meta name="theme-color" content="#14665a">
+<style>
+  :root { --bg:#f7f5f0; --card:#fff; --ink:#1f2a2e; --soft:#5d6b70; --line:#ddd8cd; --accent:#14665a; --on:#dcefe9; --warn:#a34a12; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.45 system-ui,sans-serif; }
+  main { max-width:640px; margin:0 auto; padding:16px; }
+  h1 { font-size:1.4rem; margin:8px 0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin:10px 0; }
+  input, select, button, textarea { font:inherit; color:inherit; border:1px solid var(--line); border-radius:8px; padding:9px 12px; background:var(--card); }
+  textarea { width:100%; }
+  button { cursor:pointer; } button:disabled { cursor:default; color:var(--soft); background:var(--bg); }
+  button.main { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.on { background:var(--on); border-color:var(--accent); font-weight:600; }
+  button.link { border:0; background:none; color:var(--accent); text-decoration:underline; padding:4px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; } .spread { justify-content:space-between; flex-wrap:nowrap; }
+  .session { border-top:1px solid var(--line); margin-top:10px; padding-top:10px; }
+  .soft { color:var(--soft); font-size:.92rem; } .warn { color:var(--warn); }
+  .names { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:8px; margin-top:10px; }
+  .chip { display:inline-flex; align-items:center; gap:4px; background:var(--on); border-radius:20px; padding:3px 6px 3px 12px; }
+  .chip.bad { background:#fbe6d8; } .chip button { border:0; background:none; padding:0 6px; }
+  footer { text-align:center; padding:24px; }
+  #version { border:0; background:none; color:var(--soft); font-size:.85rem; user-select:none; touch-action:manipulation; }
+  #msg { position:fixed; top:10px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 16px; border-radius:8px; display:none; z-index:2; width:max-content; max-width:92vw; }
+  @media print { .noprint, footer, #msg { display:none !important; } body { background:#fff; font-size:12px; } .card { break-inside:avoid; margin:4px 0; padding:8px; } }
+</style>
+</head>
+<body>
+<div id="msg" role="status"></div>
+<main id="app">Loading…</main>
+<footer><button id="version">Version 2.0</button></footer>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const fmt = (date, o) => new Date(date + 'T12:00:00Z').toLocaleDateString('en-GB', { timeZone:'UTC', ...o });
+const dayName = d => fmt(d, { weekday:'long', day:'numeric', month:'long' });
+const clock = t => { const [h, m] = t.split(':'); return `${h % 12 || 12}${m === '00' ? '' : ':' + m}${h < 12 ? 'am' : 'pm'}`; };
+const hours = s => `${clock(s.start)} – ${clock(s.end)}`;
+
+let data, month = '', admin = false, tab = 'people', me = localStorage.getItem('rota-me') || '';
+
+function say(t) { const m = $('#msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(say.t); say.t = setTimeout(() => m.style.display = 'none', 3500); }
+window.addEventListener('unhandledrejection', e => say(e.reason.message));
+
+async function api(path, body) {
+  const r = await fetch('/api/' + path, body && { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error:'No connection. Please try again.' }));
+  if (!r.ok || j.error) throw new Error(j.error);
+  return j;
+}
+
+async function load() {
+  data = await api(`view?month=${month}&me=${me}${admin ? '&admin=1' : ''}`);
+  month = data.month;
+  document.title = data.name + ' rota';
+  render();
+}
+
+// Change something, then show the latest rota even if the change was refused.
+async function act(path, body) {
+  try { await api(path, body); } finally { const y = scrollY; await load(); scrollTo(0, y); }
+}
+
+const nameOf = id => data.people.find(p => p.id === id)?.name;
+const byDate = list => list.reduce((out, s) => ((out[s.date] ||= []).push(s), out), {});
+const days = (list, inner) => Object.entries(byDate(list)).map(([date, sessions]) =>
+  `<div class="card"><strong>${dayName(date)}</strong>${sessions.map(inner).join('')}</div>`).join('');
+
+function monthBar() {
+  const limit = admin ? null : [data.today.slice(0, 7), data.last.slice(0, 7)];
+  return `<div class="row noprint"><button data-move="-1" aria-label="Previous month" ${limit && month <= limit[0] ? 'disabled' : ''}>‹</button>
+    <strong>${fmt(month + '-01', { month:'long', year:'numeric' })}</strong>
+    <button data-move="1" aria-label="Next month" ${limit && month >= limit[1] ? 'disabled' : ''}>›</button></div>`;
+}
+
+function render() {
+  if (admin) renderAdmin(); else if (nameOf(me)) renderBooking(); else renderNames();
+  wire();
+}
+
+function renderNames() {
+  $('#app').innerHTML = `<h1>${esc(data.name)} rota</h1><p><strong>Tap your name</strong></p>
+    ${data.people.length ? `<input id="find" placeholder="Search names" style="width:100%">
+      <div class="names">${data.people.map(p => `<button data-me="${p.id}">${esc(p.name)}</button>`).join('')}</div>`
+    : '<div class="card">No names have been added yet.</div>'}`;
+}
+
+function renderBooking() {
+  const open = data.sessions.filter(s => s.date >= data.today && s.date <= data.last);
+  const mine = open.filter(s => s.people.includes(me));
+  $('#app').innerHTML = `<h1>${esc(data.name)} rota</h1>
+    <div class="row spread"><span>Hello <strong>${esc(nameOf(me))}</strong></span><button class="link" id="notme">Not you?</button></div>
+    <p class="soft">Tap <strong>Book</strong> to put yourself down. You can book up to ${dayName(data.last)}.</p>
+    ${monthBar()}
+    ${mine.length ? `<div class="card"><strong>Your shifts this month</strong>${mine.map(s => `<div>${dayName(s.date)}, ${hours(s)}</div>`).join('')}
+      <button class="link" id="ics">Add to my calendar</button></div>` : ''}
+    ${days(open, s => {
+      const booked = s.people.includes(me), full = s.people.length >= s.need;
+      const button = booked ? `<button class="on" data-cancel="${s.date}|${s.slot}">✓ Booked · Cancel</button>`
+        : full ? '<button disabled>Full</button>'
+        : s.blocked ? '<button disabled>Unavailable</button>'
+        : `<button class="main" data-book="${s.date}|${s.slot}">Book</button>`;
+      return `<div class="session row spread"><div><div>${hours(s)}</div>
+        <div>${esc(s.people.map(nameOf).filter(Boolean).join(', ') || 'Nobody yet')}</div>
+        <div class="soft ${full ? '' : 'warn'}">${full ? 'Full' : `${s.need - s.people.length} more needed`}</div></div>${button}</div>`;
+    }) || '<div class="card">Nothing left to book this month.</div>'}`;
+}
+
+function renderAdmin() {
+  const tabs = [['people','Names'], ['rota','Rota'], ['times','Opening times']];
+  const others = id => data.apart.filter(p => p.includes(id)).map(p => (p[0] === id ? p[1] : p[0]));
+  let body;
+  if (tab === 'people') {
+    body = `<form class="card" id="add"><label for="names"><strong>Add names</strong> (one per line)</label>
+        <textarea id="names" name="names" rows="4" required></textarea><button class="main">Add</button></form>
+      <p class="soft">${data.people.length} volunteers</p>
+      ${data.people.map(p => `<div class="card"><div class="row spread"><strong>${esc(p.name)}</strong><button class="link" data-remove="${p.id}">Remove</button></div>
+        <div class="row"><span class="soft">Can’t work with:</span>
+          ${others(p.id).map(o => `<span class="chip">${esc(nameOf(o))}<button data-unpair="${p.id}|${o}" aria-label="Remove">✕</button></span>`).join('')}
+          <select data-pair="${p.id}" aria-label="Add someone ${esc(p.name)} can’t work with"><option value="">+ Add</option>
+            ${data.people.filter(o => o.id !== p.id && !others(p.id).includes(o.id)).map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join('')}</select></div></div>`).join('')}`;
+  } else if (tab === 'rota') {
+    const clash = (id, date) => others(id).filter(o => data.sessions.some(s => s.date === date && s.people.includes(o))).map(nameOf).join(', ');
+    body = `${monthBar()}<div class="row noprint" style="margin-top:8px"><button id="copy">Copy as text</button><button id="print">Print</button></div>
+      ${days(data.sessions, s => `<div class="session">${hours(s)} <span class="soft ${s.people.length < s.need ? 'warn' : ''}">${s.people.length} of ${s.need}</span>
+        <div class="row">${s.people.map(id => { const c = clash(id, s.date); return `<span class="chip ${c ? 'bad' : ''}">${esc(nameOf(id) || '?')}${c ? `<span class="noprint"> ⚠ same day as ${esc(c)}</span>` : ''}<button class="noprint" data-drop="${s.date}|${s.slot}" data-id="${id}" aria-label="Remove">✕</button></span>`; }).join('')}
+          <select class="noprint" data-add="${s.date}|${s.slot}" aria-label="Add someone"><option value="">+ Add</option>
+            ${data.people.filter(p => !s.people.includes(p.id)).map(p => `<option value="${p.id}">${esc(p.name)}${clash(p.id, s.date) ? ' ⚠ clash' : ''}</option>`).join('')}</select></div></div>`)}`;
+  } else {
+    body = `<form class="card" id="libname"><label>Library name <input name="name" value="${esc(data.name)}" maxlength="60" required></label> <button>Save</button></form>
+      <form id="times">${data.times.map(timeRow).join('')}<div class="row"><button type="button" id="addtime">+ Add session</button><button class="main">Save times</button></div></form>
+      <div class="card"><strong>Closed days</strong><div class="row">${data.closed.filter(d => d >= data.today).sort().map(d => `<span class="chip">${dayName(d)}<button data-open="${d}" aria-label="Reopen">✕</button></span>`).join('')}
+        <input type="date" id="closed" min="${data.today}" aria-label="Date to close"><button id="close">Mark closed</button></div></div>`;
+  }
+  $('#app').innerHTML = `<div class="row spread noprint"><h1>Admin</h1><button class="main" id="done">Done</button></div>
+    <div class="row noprint">${tabs.map(([id, label]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}">${label}</button>`).join('')}</div>${body}`;
+}
+
+function timeRow(t = { id:'', day:1, start:'10:00', end:'13:00', need:2 }) {
+  return `<div class="card row time" data-id="${t.id}">
+    <select name="day" aria-label="Day">${[1,2,3,4,5,6,0].map(d => `<option value="${d}" ${d === t.day ? 'selected' : ''}>${DAYS[d]}</option>`).join('')}</select>
+    <input type="time" name="start" value="${t.start}" required aria-label="Starts"> to <input type="time" name="end" value="${t.end}" required aria-label="Ends">
+    <span>People needed <input type="number" name="need" value="${t.need}" min="1" max="20" style="width:5em" aria-label="People needed"></span>
+    <button type="button" class="link" data-del>Delete</button></div>`;
+}
+
+function calendar() {
+  const at = (d, t) => d.replace(/-/g, '') + 'T' + t.replace(':', '') + '00';
+  const events = data.sessions.filter(s => s.people.includes(me) && s.date >= data.today).map(s =>
+    ['BEGIN:VEVENT', `UID:${s.date}-${s.slot}-${me}@rota`, `DTSTAMP:${at(s.date, s.start)}Z`, `DTSTART:${at(s.date, s.start)}`, `DTEND:${at(s.date, s.end)}`,
+     `SUMMARY:${data.name.replace(/[\\;,]/g, '\\$&')} volunteering`, 'END:VEVENT'].join('\r\n'));
+  const file = new Blob([['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//library-rota//EN', ...events, 'END:VCALENDAR'].join('\r\n')], { type:'text/calendar' });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: `rota-${month}.ics` });
+  a.click(); URL.revokeObjectURL(a.href);
+}
+
+function wire() {
+  const each = (sel, fn) => document.querySelectorAll(sel).forEach(fn);
+  const on = (sel, fn) => each(sel, el => el.onclick = () => fn(el));
+  const slot = v => { const [date, slot] = v.split('|'); return { date, slot }; };
+
+  on('[data-me]', el => { me = el.dataset.me; localStorage.setItem('rota-me', me); load(); });
+  each('#find', f => f.oninput = () => each('[data-me]', b => b.hidden = !b.textContent.toLowerCase().includes(f.value.toLowerCase())));
+  on('#notme', () => { me = ''; localStorage.removeItem('rota-me'); month = ''; load(); });
+  on('[data-move]', el => { const d = new Date(month + '-15T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + +el.dataset.move); month = d.toISOString().slice(0, 7); load(); });
+  on('[data-book]', el => { el.disabled = true; return act('book', { id: me, ...slot(el.dataset.book) }); });
+  on('[data-cancel]', el => confirm('Cancel this shift?') && act('cancel', { id: me, ...slot(el.dataset.cancel) }));
+  on('#ics', calendar);
+
+  on('#done', () => { admin = false; month = ''; load(); });
+  on('[data-tab]', el => { tab = el.dataset.tab; render(); });
+  each('#add', f => f.onsubmit = e => { e.preventDefault(); act('names', { names: f.names.value }); });
+  on('[data-remove]', el => confirm(`Remove ${nameOf(el.dataset.remove)} and all their shifts?`) && act('remove', { id: el.dataset.remove }));
+  each('[data-pair]', el => el.onchange = () => el.value && act('apart', { a: el.dataset.pair, b: el.value, on: true }));
+  on('[data-unpair]', el => { const [a, b] = el.dataset.unpair.split('|'); act('apart', { a, b, on: false }); });
+  on('[data-drop]', el => act('cancel', { admin: true, id: el.dataset.id, ...slot(el.dataset.drop) }));
+  each('[data-add]', el => el.onchange = () => el.value && act('book', { admin: true, id: el.value, ...slot(el.dataset.add) }));
+  on('#print', () => print());
+  on('#copy', async () => {
+    await navigator.clipboard.writeText(`${data.name} rota\n` + Object.entries(byDate(data.sessions)).map(([d, list]) =>
+      `\n${dayName(d)}\n` + list.map(s => `${hours(s)}: ${s.people.map(nameOf).filter(Boolean).join(', ') || 'NEEDED'}`).join('\n')).join('\n'));
+    say('Copied. Paste it into an email or WhatsApp.');
+  });
+
+  each('#libname', f => f.onsubmit = async e => { e.preventDefault(); await act('name', { name: f.querySelector('input').value }); say('Saved.'); });
+  const deletes = () => on('[data-del]', el => el.closest('.time').remove());
+  deletes();
+  on('#addtime', el => { el.closest('.row').insertAdjacentHTML('beforebegin', timeRow()); deletes(); });
+  each('#times', f => f.onsubmit = async e => {
+    e.preventDefault();
+    const times = [...f.querySelectorAll('.time')].map(row => ({ id: row.dataset.id, ...Object.fromEntries([...row.querySelectorAll('[name]')].map(i => [i.name, i.value])) }));
+    await act('times', { times }); say('Opening times saved.');
+  });
+  on('#close', () => $('#closed').value ? act('closed', { date: $('#closed').value, on: true }) : say('Pick a date first.'));
+  on('[data-open]', el => act('closed', { date: el.dataset.open, on: false }));
+}
+
+// Hidden way into admin: five quick taps on the version number.
+let taps = 0, tapTimer;
+$('#version').onclick = () => {
+  clearTimeout(tapTimer); tapTimer = setTimeout(() => taps = 0, 1500);
+  if (++taps === 5) { taps = 0; admin = true; tab = 'people'; month = ''; load(); }
+};
+
+// Show other people's bookings when someone comes back to the app.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !admin) load(); });
+
+load().catch(e => { $('#app').textContent = e.message; });
+</script>
+</body>
+</html>

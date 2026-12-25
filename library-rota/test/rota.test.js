@@ -1,45 +1,62 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sessionsFor, fillRota, OPENING_TIMES } from '../src/rota.js';
+import { DatabaseSync } from 'node:sqlite';
+import worker, { lastBookable, todayUK } from '../site/_worker.js';
 
-const pattern = [{ id: 'am', day: 1, start: '10:00', end: '13:00', need: 2 }, { id: 'pm', day: 1, start: '14:00', end: '17:00', need: 2 }];
+// Just enough of D1, on top of Node's own SQLite.
+function d1() {
+  const db = new DatabaseSync(':memory:');
+  const prepare = (sql, args = []) => ({
+    bind: (...a) => prepare(sql, a),
+    first: async () => db.prepare(sql).get(...args) ?? null,
+    all: async () => ({ results: db.prepare(sql).all(...args) }),
+    run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
+  });
+  return { prepare, batch: list => Promise.all(list.map(s => s.run())) };
+}
 
-test('builds sessions for each matching weekday, skipping closed dates', () => {
-  const s = sessionsFor('2027-02', pattern, ['2027-02-08']);
-  assert.equal(s.length, 6);
-  assert.equal(s[0].key, '2027-02-01|am');
+const env = { DB: d1() };
+const call = async (path, body) => {
+  const r = await worker.fetch(new Request('https://x/api/' + path, body && { method: 'POST', body: JSON.stringify(body) }), env);
+  return { status: r.status, ...(await r.json()) };
+};
+
+test('three months ahead, including short months', () => {
+  assert.equal(lastBookable('2026-12-25'), '2027-03-25');
+  assert.equal(lastBookable('2026-11-30'), '2027-02-28');
 });
 
-test('50 volunteers: respects offers, maximums, one a day, and keeps manual picks', () => {
-  const week = [1, 2, 3, 4, 5, 6].flatMap(day => [{ id: `a${day}`, day, start: '10:00', end: '13:00', need: 2 }, { id: `p${day}`, day, start: '14:00', end: '17:00', need: 2 }]);
-  const sessions = sessionsFor('2027-01', week);
-  const vols = Array.from({ length: 50 }, (_, i) => ({ id: `v${i}`, name: `V${i}`, max: 2 + (i % 4) }));
-  const avail = Object.fromEntries(vols.map((v, i) => [v.id, sessions.filter((_, j) => (i * 7 + j) % 3 === 0).map(s => s.key)]));
-  const manual = { [sessions[0].key]: ['v1'] };
-  const rota = fillRota(sessions, vols, avail, manual);
-  assert.ok(rota[sessions[0].key].includes('v1'));
-  const days = {};
-  for (const s of sessions) {
-    assert.ok(rota[s.key].length <= s.need);
-    for (const id of rota[s.key]) {
-      if (!(s === sessions[0] && id === 'v1')) assert.ok(avail[id].includes(s.key));
-      assert.ok(!(days[id] ||= new Set()).has(s.date));
-      days[id].add(s.date);
-    }
+test('booking: shows at once, fills up, keeps pairs apart, can cancel', async () => {
+  await call('names', { names: 'Sandra\nShirley\nAl\nBo' });
+  const month = lastBookable(todayUK()).slice(0, 7);
+  let v = await call(`view?month=${month}`);
+  const id = Object.fromEntries(v.people.map(p => [p.name, p.id]));
+  await call('apart', { a: id.Sandra, b: id.Shirley, on: true });
+
+  // A day far enough ahead to be bookable, with a morning and an afternoon.
+  const today = todayUK();
+  const list = [];
+  for (const m of new Set([today.slice(0, 7), month])) list.push(...(await call(`view?month=${m}`)).sessions);
+  const am = list.find(s => s.date > today && s.date <= lastBookable(today) && list.some(t => t.date === s.date && t.slot !== s.slot));
+  const pm = list.find(s => s.date === am.date && s.slot !== am.slot);
+  const book = (who, s) => call('book', { id: id[who], date: s.date, slot: s.slot });
+
+  assert.equal((await book('Sandra', am)).status, 200);
+  assert.equal((await book('Shirley', pm)).status, 409);
+  v = await call(`view?month=${am.date.slice(0, 7)}&me=${id.Shirley}`);
+  assert.equal(v.sessions.find(s => s.date === pm.date && s.slot === pm.slot).blocked, true);
+  assert.equal(v.apart, undefined);
+
+  assert.equal((await book('Al', am)).status, 200);
+  assert.equal((await book('Bo', am)).status, 409);
+  await call('cancel', { id: id.Sandra, date: am.date, slot: am.slot });
+  assert.equal((await book('Shirley', pm)).status, 200);
+  assert.equal((await book('Bo', am)).status, 200);
+});
+
+test('no booking in the past or beyond three months', async () => {
+  const { people } = await call('view');
+  for (const date of ['2020-01-06', '2099-01-05']) {
+    assert.equal((await call('book', { id: people[0].id, date, slot: 'day1-10' })).status, 400);
   }
-  for (const v of vols) assert.ok((days[v.id]?.size || 0) <= v.max);
-});
-
-test('a keep-apart pair never shares a day, even across different sessions', () => {
-  const sessions = sessionsFor('2027-02', pattern.map(p => ({ ...p, need: 1 })));
-  const vols = [{ id: 's', name: 'Sandra', max: 20 }, { id: 't', name: 'Shirley', max: 20 }];
-  const all = sessions.map(s => s.key);
-  const rota = fillRota(sessions, vols, { s: all, t: all }, {}, [['s', 't']]);
-  for (const date of new Set(sessions.map(s => s.date)))
-    assert.equal(new Set(sessions.filter(s => s.date === date).flatMap(s => rota[s.key])).size, 1);
-});
-
-test('the opening times give the right days and hours', () => {
-  const week = sessionsFor('2027-02', OPENING_TIMES).slice(0, 7).map(s => `${s.date.slice(8)} ${s.start}-${s.end}`);
-  assert.deepEqual(week, ['01 10:00-13:00', '03 10:00-13:00', '03 13:00-17:00', '04 10:00-13:00', '04 13:00-17:00', '06 10:00-13:00', '07 10:00-13:00']);
 });

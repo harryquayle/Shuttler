@@ -2,8 +2,9 @@
 
 // The library's opening times, loaded at setup (day 0 = Sunday). The coordinator can change them.
 export const OPENING_TIMES = [
-  [1, '10:00', '13:00'], [3, '10:00', '17:00'], [4, '10:00', '17:00'], [6, '10:00', '13:00'], [0, '10:00', '13:00'],
-].map(([day, start, end]) => ({ id: `day${day}`, day, start, end, need: 2 }));
+  [1, '10:00', '13:00'], [3, '10:00', '13:00'], [3, '13:00', '17:00'], [4, '10:00', '13:00'], [4, '13:00', '17:00'],
+  [6, '10:00', '13:00'], [0, '10:00', '13:00'],
+].map(([day, start, end]) => ({ id: `day${day}-${start.slice(0, 2)}`, day, start, end, need: 2 }));
 
 // Every session in a month, built from the weekly pattern, skipping closed dates.
 export function sessionsFor(month, pattern, closed = []) {

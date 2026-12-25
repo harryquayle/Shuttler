@@ -40,6 +40,6 @@ test('a keep-apart pair never shares a day, even across different sessions', () 
 });
 
 test('the opening times give the right days and hours', () => {
-  const week = sessionsFor('2027-02', OPENING_TIMES).slice(0, 5).map(s => `${s.date.slice(8)} ${s.start}-${s.end}`);
-  assert.deepEqual(week, ['01 10:00-13:00', '03 10:00-17:00', '04 10:00-17:00', '06 10:00-13:00', '07 10:00-13:00']);
+  const week = sessionsFor('2027-02', OPENING_TIMES).slice(0, 7).map(s => `${s.date.slice(8)} ${s.start}-${s.end}`);
+  assert.deepEqual(week, ['01 10:00-13:00', '03 10:00-13:00', '03 13:00-17:00', '04 10:00-13:00', '04 13:00-17:00', '06 10:00-13:00', '07 10:00-13:00']);
 });

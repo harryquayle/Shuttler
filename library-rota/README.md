@@ -14,7 +14,7 @@ code and a coordinator password (whoever gets there first does the setup).
 
 ## Each month
 
-1. Coordinator: check the opening times (Mon 10–1, Wed and Thu 10–5, Sat and Sun 10–1,
+1. Coordinator: check the opening times (Mon 10–1, Wed and Thu 10–1 and 1–5, Sat and Sun 10–1,
    two people each, already loaded) and mark any closed days.
 2. Send volunteers the link and volunteer code.
 3. Volunteers tap when they can help, choose their maximum, and save.

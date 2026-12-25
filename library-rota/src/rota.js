@@ -1,5 +1,10 @@
 // Pure rota logic (no Cloudflare APIs) so it can be tested with plain Node.
 
+// The library's opening times, loaded at setup (day 0 = Sunday). The coordinator can change them.
+export const OPENING_TIMES = [
+  [1, '10:00', '13:00'], [3, '10:00', '17:00'], [4, '10:00', '17:00'], [6, '10:00', '13:00'], [0, '10:00', '13:00'],
+].map(([day, start, end]) => ({ id: `day${day}`, day, start, end, need: 2 }));
+
 // Every session in a month, built from the weekly pattern, skipping closed dates.
 export function sessionsFor(month, pattern, closed = []) {
   const [y, m] = month.split('-').map(Number);

@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { sessionsFor, fillRota } from './rota.js';
+import { sessionsFor, fillRota, OPENING_TIMES } from './rota.js';
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 class Fail extends Error { constructor(status, message) { super(message); this.status = status; } }
@@ -74,7 +74,7 @@ export class Library extends DurableObject {
       const name = text(body.name, 60), code = text(body.code, 60), admin = text(body.admin, 100);
       if (!name || code.length < 4 || admin.length < 8) throw new Fail(400, 'Add a name, a volunteer code (4+ characters) and a coordinator password (8+).');
       const salt = crypto.randomUUID();
-      const fresh = { name, salt, code: await hash(code, salt), admin: await hash(admin, salt), pattern: [] };
+      const fresh = { name, salt, code: await hash(code, salt), admin: await hash(admin, salt), pattern: OPENING_TIMES };
       if (await db.get('config')) throw new Fail(409, 'Already set up.');
       await db.put('config', fresh);
       return { ok: true };

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sessionsFor, fillRota } from '../src/rota.js';
+import { sessionsFor, fillRota, OPENING_TIMES } from '../src/rota.js';
 
 const pattern = [{ id: 'am', day: 1, start: '10:00', end: '13:00', need: 2 }, { id: 'pm', day: 1, start: '14:00', end: '17:00', need: 2 }];
 
@@ -37,4 +37,9 @@ test('a keep-apart pair never shares a day, even across different sessions', () 
   const rota = fillRota(sessions, vols, { s: all, t: all }, {}, [['s', 't']]);
   for (const date of new Set(sessions.map(s => s.date)))
     assert.equal(new Set(sessions.filter(s => s.date === date).flatMap(s => rota[s.key])).size, 1);
+});
+
+test('the opening times give the right days and hours', () => {
+  const week = sessionsFor('2027-02', OPENING_TIMES).slice(0, 5).map(s => `${s.date.slice(8)} ${s.start}-${s.end}`);
+  assert.deepEqual(week, ['01 10:00-13:00', '03 10:00-17:00', '04 10:00-17:00', '06 10:00-13:00', '07 10:00-13:00']);
 });

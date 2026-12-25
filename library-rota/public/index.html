@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Library rota</title>
+<style>
+  :root { --bg:#f7f5f0; --card:#fff; --ink:#1f2a2e; --soft:#5d6b70; --line:#ddd8cd; --accent:#14665a; --on:#dcefe9; --warn:#a34a12; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.45 system-ui,sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:16px 16px 96px; }
+  h1 { font-size:1.45rem; margin:8px 0 4px; } h2 { font-size:1.05rem; margin:22px 0 8px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin:10px 0; }
+  input, select, button { font:inherit; color:inherit; border:1px solid var(--line); border-radius:8px; padding:9px 12px; background:var(--card); }
+  label { display:block; margin:10px 0; } label input { display:block; width:100%; margin-top:4px; }
+  button { cursor:pointer; } button.main { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.on { background:var(--on); border-color:var(--accent); font-weight:600; }
+  button.link { border:0; background:none; color:var(--accent); text-decoration:underline; padding:4px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; } .spread { justify-content:space-between; }
+  .soft { color:var(--soft); font-size:.92rem; } .warn { color:var(--warn); }
+  .chip { display:inline-flex; align-items:center; gap:4px; background:var(--on); border-radius:20px; padding:3px 6px 3px 12px; }
+  .chip.bad { background:#fbe6d8; } .chip button { border:0; background:none; padding:0 6px; }
+  .bar { position:fixed; left:0; right:0; bottom:0; background:var(--card); border-top:1px solid var(--line); padding:12px; display:flex; justify-content:center; gap:12px; align-items:center; }
+  #msg { position:fixed; top:10px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 16px; border-radius:8px; display:none; z-index:2; max-width:92vw; }
+  @media print { .noprint, .bar, #msg { display:none !important; } body { background:#fff; font-size:12px; } .card { break-inside:avoid; margin:4px 0; padding:8px; } }
+</style>
+</head>
+<body>
+<div id="msg" role="status"></div>
+<main id="app">Loading…</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const fmt = (date, o) => new Date(date + 'T12:00:00Z').toLocaleDateString('en-GB', { timeZone:'UTC', ...o });
+const dayName = d => fmt(d, { weekday:'long', day:'numeric', month:'long' });
+const weekday = d => new Date(d + 'T12:00:00Z').getUTCDay();
+const store = { get: k => localStorage.getItem('rota-' + k), set: (k, v) => v == null ? localStorage.removeItem('rota-' + k) : localStorage.setItem('rota-' + k, v) };
+
+const next = new Date(); next.setDate(1); next.setMonth(next.getMonth() + 1);
+let month = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`;
+let data, mine = new Set(), max = 4, tab = 'offer', adminTab = 'rota', dirty = false;
+
+function say(t) { const m = $('#msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(say.t); say.t = setTimeout(() => m.style.display = 'none', 3500); }
+
+async function api(path, body) {
+  const headers = {};
+  if (store.get('code')) headers['X-Code'] = encodeURIComponent(store.get('code'));
+  if (store.get('admin')) headers['X-Admin'] = encodeURIComponent(store.get('admin'));
+  const r = await fetch('/api/' + path, body ? { method:'POST', headers, body: JSON.stringify(body) } : { headers });
+  const j = await r.json().catch(() => ({ error:'No connection. Please try again.' }));
+  if (!r.ok || j.error) throw Object.assign(new Error(j.error), { status: r.status });
+  return j;
+}
+window.addEventListener('unhandledrejection', e => say(e.reason.message));
+window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
+
+async function start() {
+  const s = await api('status');
+  if (!s.setUp) return setupScreen();
+  document.title = s.name + ' rota';
+  if (!store.get('code') && !store.get('admin')) return loginScreen(s.name);
+  if (!store.get('admin') && !store.get('me')) return nameScreen();
+  await load();
+}
+
+async function load() {
+  try { data = await api(`month?month=${month}&me=${store.get('me') || ''}`); }
+  catch (e) { if (e.status === 401) { signOut(); } throw e; }
+  const me = data.volunteers.find(v => v.id === store.get('me'));
+  if (!store.get('admin') && !me) { store.set('me', null); return nameScreen(); }
+  mine = new Set(me ? data.avail[me.id] : []); max = me?.max ?? 4; dirty = false;
+  render();
+}
+
+function signOut() { ['code','admin','me'].forEach(k => store.set(k, null)); dirty = false; start(); }
+
+function form(html, submit) {
+  $('#app').innerHTML = `<form class="card">${html}</form>`;
+  $('form').onsubmit = async e => { e.preventDefault(); await submit(Object.fromEntries(new FormData(e.target))); };
+}
+
+function setupScreen() {
+  form(`<h1>Set up your rota</h1><p class="soft">You only do this once.</p>
+    <label>Library name<input name="name" required maxlength="60"></label>
+    <label>Volunteer code (share this with volunteers)<input name="code" required minlength="4"></label>
+    <label>Coordinator password (keep this private)<input name="admin" type="password" required minlength="8"></label>
+    <button class="main">Create rota</button>`, async f => {
+    await api('setup', f); store.set('admin', f.admin.trim()); adminTab = 'times'; await start();
+  });
+}
+
+function loginScreen(name) {
+  form(`<h1>${esc(name)} rota</h1>
+    <label>Volunteer code<input name="code" required autocapitalize="off"></label>
+    <button class="main">Continue</button>
+    <p><button type="button" class="link" id="coord">I'm the coordinator</button></p>`, async f => {
+    store.set('code', f.code.trim());
+    try { await api('volunteers'); } catch (e) { store.set('code', null); throw e; }
+    await start();
+  });
+  $('#coord').onclick = () => form(`<h1>Coordinator</h1>
+    <label>Password<input name="admin" type="password" required></label><button class="main">Sign in</button>`, async f => {
+    store.set('admin', f.admin.trim());
+    const r = await api('volunteers').catch(e => { store.set('admin', null); throw e; });
+    if (!r.isAdmin) { store.set('admin', null); return say('Wrong password.'); }
+    await start();
+  });
+}
+
+async function nameScreen() {
+  const { volunteers } = await api('volunteers');
+  form(`<h1>Who are you?</h1>
+    <label>Your name<input name="name" list="names" required maxlength="40" autocomplete="name"></label>
+    <datalist id="names">${volunteers.map(v => `<option value="${esc(v.name)}">`).join('')}</datalist>
+    <p class="soft">Been here before? Type your name the same way.</p>
+    <button class="main">Continue</button>`, async f => {
+    store.set('me', (await api('join', f)).id); await load();
+  });
+}
+
+function header() {
+  const title = fmt(month + '-01', { month:'long', year:'numeric' });
+  return `<h1>${esc(data.name)} rota</h1>
+    <div class="row spread noprint"><div class="row">
+      <button data-move="-1" aria-label="Previous month">‹</button><strong>${title}</strong>
+      <button data-move="1" aria-label="Next month">›</button></div>
+      <button class="link" data-out>Sign out</button></div>`;
+}
+
+function tabs(list, current) {
+  return `<div class="row noprint" style="margin-top:12px">${list.map(([id, label]) => `<button data-tab="${id}" class="${id === current ? 'on' : ''}">${label}</button>`).join('')}</div>`;
+}
+
+const byDate = () => Object.entries(Object.groupBy ? Object.groupBy(data.sessions, s => s.date) : data.sessions.reduce((a, s) => ((a[s.date] ||= []).push(s), a), {}));
+const nameOf = id => data.volunteers.find(v => v.id === id)?.name;
+const none = '<div class="card">No sessions yet. The coordinator needs to add opening times.</div>';
+
+function render() { store.get('admin') ? renderAdmin() : renderVolunteer(); wire(); }
+
+function renderVolunteer() {
+  const me = store.get('me');
+  let body;
+  if (tab === 'offer') {
+    const patterns = [...new Map(data.sessions.map(s => [`${weekday(s.date)}|${s.start}|${s.end}`, s])).keys()]
+      .sort((a, b) => ((a[0] + 6) % 7) - ((b[0] + 6) % 7) || a.localeCompare(b));
+    const matching = p => data.sessions.filter(s => `${weekday(s.date)}|${s.start}|${s.end}` === p);
+    body = !data.sessions.length ? none : `
+      <p>Hello <strong>${esc(nameOf(me))}</strong>. Tap every time you <em>could</em> help. You won't be given all of them.</p>
+      <div class="card"><strong>Quick pick: every week</strong><div class="row" style="margin-top:8px">${patterns.map(p => {
+        const [d, a, b] = p.split('|');
+        return `<button data-every="${p}" class="${matching(p).every(s => mine.has(s.key)) ? 'on' : ''}">${DAYS[d].slice(0, 3)} ${a}–${b}</button>`;
+      }).join('')}</div></div>
+      ${byDate().map(([date, list]) => `<div class="card"><strong>${dayName(date)}</strong><div class="row" style="margin-top:8px">${list.map(s =>
+        `<button data-pick="${s.key}" aria-pressed="${mine.has(s.key)}" class="${mine.has(s.key) ? 'on' : ''}">${mine.has(s.key) ? '✓ ' : ''}${s.start}–${s.end}</button>`).join('')}</div></div>`).join('')}
+      <div class="bar"><label style="margin:0">Most I want: <select id="max">${[1,2,3,4,5,6,8,10,12,15,20,31].map(n => `<option ${n === max ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <button class="main" id="save">Save${dirty ? ' •' : ''}</button></div>`;
+  } else {
+    const list = data.sessions.filter(s => (data.rota[s.key] || []).includes(me));
+    body = !data.published ? `<div class="card">The rota for this month isn't out yet.</div>` :
+      `<h2>Your shifts</h2>${list.length ? list.map(s => `<div class="card"><strong>${dayName(s.date)}</strong><br>${s.start}–${s.end}
+        <div class="soft">With: ${esc(data.rota[s.key].filter(i => i !== me).map(nameOf).filter(Boolean).join(', ') || 'just you')}</div></div>`).join('') +
+        `<button id="ics">Add to my calendar</button>` : '<p>No shifts for you this month.</p>'}
+      <h2>Everyone</h2>${fullRota()}`;
+  }
+  $('#app').innerHTML = header() + tabs([['offer','When I can help'], ['mine','The rota']], tab) + body +
+    `<p class="noprint"><button class="link" id="notme">Not ${esc(nameOf(me))}?</button></p>`;
+}
+
+function fullRota() {
+  return byDate().map(([date, list]) => `<div class="card"><strong>${dayName(date)}</strong>${list.map(s => {
+    const names = (data.rota[s.key] || []).map(nameOf).filter(Boolean);
+    return `<div>${s.start}–${s.end}: ${esc(names.join(', ') || '—')}${names.length < s.need ? ` <span class="warn">(${s.need - names.length} needed)</span>` : ''}</div>`;
+  }).join('')}</div>`).join('') || none;
+}
+
+function renderAdmin() {
+  let body;
+  const count = {};
+  for (const s of data.sessions) for (const id of data.rota[s.key] || []) count[id] = (count[id] || 0) + 1;
+
+  // Who this person shouldn't share a day with, among those already on that date.
+  const clash = (id, date) => data.apart.filter(p => p.includes(id)).map(p => p[0] === id ? p[1] : p[0])
+    .filter(other => data.sessions.some(s => s.date === date && (data.rota[s.key] || []).includes(other))).map(nameOf).join(', ');
+
+  if (adminTab === 'rota') {
+    const gaps = data.sessions.reduce((n, s) => n + Math.max(0, s.need - (data.rota[s.key] || []).length), 0);
+    const waiting = data.volunteers.filter(v => !data.avail[v.id]);
+    body = !data.sessions.length ? none : `
+      <div class="card noprint"><div>${data.volunteers.length - waiting.length} of ${data.volunteers.length} volunteers have replied.
+        <strong class="${gaps ? 'warn' : ''}">${gaps ? gaps + ' places empty' : 'All places filled'}</strong>.
+        ${data.published ? 'Volunteers can see this rota.' : 'Draft: volunteers can’t see it yet.'}</div>
+        ${waiting.length ? `<details><summary>Still to reply (${waiting.length})</summary>${esc(waiting.map(v => v.name).join(', '))}</details>` : ''}
+        <div class="row" style="margin-top:10px"><button class="main" id="fill">Fill the rota</button><button id="redo">Start again</button>
+        <button id="publish">${data.published ? 'Hide from volunteers' : 'Publish'}</button><button id="copy">Copy as text</button><button id="print">Print</button></div></div>
+      ${byDate().map(([date, list]) => `<div class="card"><strong>${dayName(date)}</strong>${list.map(s => {
+        const on = data.rota[s.key] || [];
+        const offered = id => (data.avail[id] || []).includes(s.key);
+        const others = data.volunteers.filter(v => !on.includes(v.id));
+        const option = v => `<option value="${v.id}">${esc(v.name)} (${count[v.id] || 0}/${v.max})${clash(v.id, date) ? ' ⚠ keep apart' : ''}</option>`;
+        return `<div style="margin-top:10px">${s.start}–${s.end} <span class="soft ${on.length < s.need ? 'warn' : ''}">${on.length} of ${s.need}</span>
+          <div class="row">${on.map(id => `<span class="chip ${offered(id) && !clash(id, date) ? '' : 'bad'}">${esc(nameOf(id) || '?')}${offered(id) ? '' : ' (didn’t offer)'}${clash(id, date) ? `<span class="noprint"> ⚠ same day as ${esc(clash(id, date))}</span>` : ''}<button class="noprint" data-drop="${s.key}" data-id="${id}" aria-label="Remove">✕</button></span>`).join('')}
+          <select class="noprint" data-add="${s.key}" aria-label="Add someone"><option value="">+ Add</option>
+            <optgroup label="Offered">${others.filter(v => offered(v.id)).map(option).join('')}</optgroup>
+            <optgroup label="Didn’t offer">${others.filter(v => !offered(v.id)).map(option).join('')}</optgroup></select></div></div>`;
+      }).join('')}</div>`).join('')}`;
+  } else if (adminTab === 'people') {
+    body = `<div class="card"><form id="addperson" class="row"><input name="name" placeholder="Name" required maxlength="40"><button>Add volunteer</button></form>
+      <p class="soft">Volunteers can also add themselves with the volunteer code.</p></div>
+      <div class="card"><strong>Keep apart</strong><p class="soft">These pairs won’t be put on the same day. Only you can see this list.</p>
+        <div class="row">${data.apart.map(([a, b]) => `<span class="chip">${esc(nameOf(a))} &amp; ${esc(nameOf(b))}<button data-unpair="${a},${b}" aria-label="Remove pair">✕</button></span>`).join('')}</div>
+        <form id="pair" class="row" style="margin-top:10px">${['a','b'].map(n => `<select name="${n}" required aria-label="Person"><option value="">Choose…</option>${data.volunteers.map(v => `<option value="${v.id}">${esc(v.name)}</option>`).join('')}</select>`).join(' and ')}<button>Keep apart</button></form></div>
+      ${data.volunteers.map(v => `<div class="card row spread"><span><strong>${esc(v.name)}</strong> <span class="soft">offered ${(data.avail[v.id] || []).length} · on rota ${count[v.id] || 0} · max ${v.max}</span></span>
+        <span><button class="link" data-enter="${v.id}">Enter their times</button><button class="link" data-remove="${v.id}">Remove</button></span></div>`).join('')}`;
+  } else {
+    body = `<h2>Weekly opening times</h2><form id="times">${data.pattern.map(timeRow).join('')}
+      <div class="row"><button type="button" id="addtime">+ Add session</button><button class="main">Save times</button></div></form>
+      <h2>Closed days this month</h2><div class="card"><div class="row">${data.closed.sort().map(d => `<span class="chip">${dayName(d)}<button data-open="${d}" aria-label="Reopen">✕</button></span>`).join('')}
+      <input type="date" id="closed" min="${month}-01" max="${month}-31"><button id="close">Mark closed</button></div></div>`;
+  }
+  $('#app').innerHTML = header() + tabs([['rota','Rota'], ['people','Volunteers'], ['times','Opening times']], adminTab) + body;
+}
+
+function timeRow(s = { id:'', day:1, start:'10:00', end:'13:00', need:2 }) {
+  return `<div class="card row time" data-id="${s.id}">
+    <select name="day" aria-label="Day">${[1,2,3,4,5,6,0].map(d => `<option value="${d}" ${d === s.day ? 'selected' : ''}>${DAYS[d]}</option>`).join('')}</select>
+    <input type="time" name="start" value="${s.start}" required aria-label="Starts"> to <input type="time" name="end" value="${s.end}" required aria-label="Ends">
+    <span>People needed <input type="number" name="need" value="${s.need}" min="1" max="20" style="width:5em" aria-label="People needed"></span>
+    <button type="button" class="link" data-del>Delete</button></div>`;
+}
+
+function download(name, content) {
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([content], { type:'text/calendar' })), download: name });
+  a.click(); URL.revokeObjectURL(a.href);
+}
+
+function calendar() {
+  const me = store.get('me');
+  const at = (d, t) => d.replace(/-/g, '') + 'T' + t.replace(':', '') + '00';
+  const events = data.sessions.filter(s => (data.rota[s.key] || []).includes(me)).map(s =>
+    ['BEGIN:VEVENT', `UID:${s.key}-${me}@rota`, `DTSTAMP:${at(s.date, s.start)}Z`, `DTSTART:${at(s.date, s.start)}`, `DTEND:${at(s.date, s.end)}`,
+     `SUMMARY:${data.name.replace(/[\\;,]/g, '\\$&')} volunteering`, 'END:VEVENT'].join('\r\n'));
+  download(`rota-${month}.ics`, ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//library-rota//EN', ...events, 'END:VCALENDAR'].join('\r\n'));
+}
+
+function wire() {
+  const all = (sel, fn) => document.querySelectorAll(sel).forEach(el => fn(el));
+  const on = (sel, fn) => all(sel, el => el.onclick = () => fn(el));
+  const act = async (path, body) => { await api(path, { month, ...body }); await load(); };
+  const redraw = () => { const y = scrollY; render(); scrollTo(0, y); };
+  const leave = () => !dirty || confirm('Leave without saving your times?');
+
+  on('[data-move]', async el => { if (!leave()) return; const d = new Date(month + '-15T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + +el.dataset.move); month = d.toISOString().slice(0, 7); await load(); });
+  on('[data-out]', () => leave() && signOut());
+  on('[data-tab]', el => { store.get('admin') ? adminTab = el.dataset.tab : tab = el.dataset.tab; redraw(); });
+  on('#notme', () => { if (!leave()) return; store.set('me', null); dirty = false; nameScreen(); });
+
+  on('[data-pick]', el => { const k = el.dataset.pick; mine.has(k) ? mine.delete(k) : mine.add(k); dirty = true; redraw(); });
+  on('[data-every]', el => {
+    const keys = data.sessions.filter(s => `${weekday(s.date)}|${s.start}|${s.end}` === el.dataset.every).map(s => s.key);
+    const off = keys.every(k => mine.has(k)); keys.forEach(k => off ? mine.delete(k) : mine.add(k)); dirty = true; redraw();
+  });
+  all('#max', el => el.onchange = () => { max = +el.value; dirty = true; redraw(); });
+  on('#save', async () => { await act('availability', { id: store.get('me'), keys: [...mine], max }); say('Saved. Thank you!'); });
+  on('#ics', calendar);
+
+  on('#fill', () => act('fill', {}));
+  on('#redo', () => confirm('Clear this month’s rota, including your changes, and fill it again?') && act('fill', { fresh: true }));
+  on('#publish', () => act('publish', { published: !data.published }));
+  on('#print', () => print());
+  on('#copy', async () => {
+    await navigator.clipboard.writeText(`${data.name} rota\n` + byDate().map(([d, list]) => `\n${dayName(d)}\n` +
+      list.map(s => `${s.start}–${s.end}: ${(data.rota[s.key] || []).map(nameOf).filter(Boolean).join(', ') || 'NEEDED'}`).join('\n')).join('\n'));
+    say('Copied. Paste it into an email or WhatsApp.');
+  });
+  on('[data-drop]', el => act('assign', { key: el.dataset.drop, id: el.dataset.id, on: false }));
+  all('[data-add]', el => el.onchange = () => el.value && act('assign', { key: el.dataset.add, id: el.value, on: true }));
+
+  all('#addperson', f => f.onsubmit = async e => { e.preventDefault(); await api('join', Object.fromEntries(new FormData(f))); await load(); });
+  all('#pair', f => f.onsubmit = async e => { e.preventDefault(); await act('apart', { ...Object.fromEntries(new FormData(f)), on: true }); say('Saved. Press “Start again” if a rota is already filled.'); });
+  on('[data-unpair]', el => { const [a, b] = el.dataset.unpair.split(','); act('apart', { a, b, on: false }); });
+  on('[data-remove]', el => confirm(`Remove ${nameOf(el.dataset.remove)} from all months?`) && act('remove', { id: el.dataset.remove }));
+  on('[data-enter]', el => enterFor(el.dataset.enter));
+
+  on('#addtime', el => { el.closest('.row').insertAdjacentHTML('beforebegin', timeRow()); wireDelete(); });
+  const wireDelete = () => on('[data-del]', el => el.closest('.time').remove());
+  wireDelete();
+  all('#times', f => f.onsubmit = async e => {
+    e.preventDefault();
+    const pattern = [...f.querySelectorAll('.time')].map(row => ({ id: row.dataset.id, ...Object.fromEntries([...row.querySelectorAll('[name]')].map(i => [i.name, i.value])) }));
+    await act('pattern', { pattern }); say('Opening times saved.');
+  });
+  on('#close', () => { const d = $('#closed').value; if (d.startsWith(month)) act('closed', { date: d, on: true }); else say('Pick a date in this month.'); });
+  on('[data-open]', el => act('closed', { date: el.dataset.open, on: false }));
+}
+
+// Coordinator fills in times for someone who phoned or told them in person.
+function enterFor(id) {
+  const v = data.volunteers.find(v => v.id === id);
+  const picked = new Set(data.avail[id] || []);
+  $('#app').innerHTML = `<h1>Times for ${esc(v.name)}</h1>${byDate().map(([date, list]) => `<div class="card"><strong>${dayName(date)}</strong><div class="row">${list.map(s =>
+    `<label style="margin:0"><input type="checkbox" style="display:inline;width:auto" value="${s.key}" ${picked.has(s.key) ? 'checked' : ''}> ${s.start}–${s.end}</label>`).join('')}</div></div>`).join('') || none}
+    <div class="bar"><label style="margin:0">Most <input id="m" type="number" min="1" max="31" value="${v.max}" style="display:inline;width:5em"></label><button id="back">Cancel</button><button class="main" id="ok">Save</button></div>`;
+  $('#back').onclick = () => load();
+  $('#ok').onclick = async () => { await api('availability', { month, id, max: $('#m').value, keys: [...document.querySelectorAll('input:checked')].map(i => i.value) }); await load(); };
+}
+
+start().catch(e => { $('#app').textContent = e.message; });
+</script>
+</body>
+</html>

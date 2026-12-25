@@ -1,0 +1,8 @@
+{
+  "name": "library-rota",
+  "main": "src/index.js",
+  "compatibility_date": "2025-04-01",
+  "assets": { "directory": "./public" },
+  "durable_objects": { "bindings": [{ "name": "LIBRARY", "class_name": "Library" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Library"] }]
+}

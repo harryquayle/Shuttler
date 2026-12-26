@@ -9,36 +9,44 @@
 <link rel="icon" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Rota">
-<meta name="theme-color" content="#14665a">
+<meta name="theme-color" content="#4338ca">
 <style>
-  :root { --bg:#f7f5f0; --card:#fff; --ink:#1f2a2e; --soft:#5d6b70; --line:#ddd8cd; --accent:#14665a; --on:#dcefe9; --warn:#a34a12; }
+  :root { --bg:#f6f4ff; --card:#fff; --ink:#1e1b3a; --soft:#5b5878; --line:#e4e0f5; --main:#4338ca; --go:#c2410c; --done:#15803d; --warn:#b45309; }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.45 system-ui,sans-serif; }
-  main { max-width:640px; margin:0 auto; padding:16px; }
-  h1 { font-size:1.4rem; margin:8px 0; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin:10px 0; }
-  input, select, button, textarea { font:inherit; color:inherit; border:1px solid var(--line); border-radius:8px; padding:9px 12px; background:var(--card); }
-  textarea { width:100%; }
-  button { cursor:pointer; } button:disabled { cursor:default; color:var(--soft); background:var(--bg); }
-  button.main { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
-  button.on { background:var(--on); border-color:var(--accent); font-weight:600; }
-  button.link { border:0; background:none; color:var(--accent); text-decoration:underline; padding:4px; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:18px/1.4 system-ui,sans-serif; }
+  main { max-width:600px; margin:0 auto; padding:0 14px 14px; }
+  header { background:linear-gradient(135deg,#4338ca,#7e22ce); color:#fff; margin:0 -14px 14px; padding:20px 18px; border-radius:0 0 22px 22px; display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  h1 { font-size:1.45rem; margin:0; }
+  header button { background:#fff; color:var(--main); border:0; font-weight:600; }
+  .card { background:var(--card); border-radius:16px; padding:14px 16px; margin:12px 0; box-shadow:0 2px 8px rgba(30,27,58,.08); }
+  input, select, button, textarea { font:inherit; color:inherit; border:1px solid var(--line); border-radius:12px; padding:10px 14px; background:var(--card); }
+  textarea, #find { width:100%; }
+  button { cursor:pointer; } button:disabled { cursor:default; color:var(--soft); background:#eeecf7; }
+  button.main { background:var(--main); border-color:var(--main); color:#fff; font-weight:600; }
+  button.on { background:var(--main); border-color:var(--main); color:#fff; }
+  button.book { background:var(--go); border-color:var(--go); color:#fff; font-weight:700; min-width:104px; }
+  button.booked { background:var(--done); border-color:var(--done); color:#fff; font-weight:700; min-width:104px; }
+  button.booked small { display:block; font-weight:400; font-size:.75rem; }
+  button.link { border:0; background:none; color:var(--main); text-decoration:underline; padding:4px; }
   .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; } .spread { justify-content:space-between; flex-wrap:nowrap; }
+  .day { border-left:8px solid var(--day); } .day > strong { color:var(--day); }
   .session { border-top:1px solid var(--line); margin-top:10px; padding-top:10px; }
-  .soft { color:var(--soft); font-size:.92rem; } .warn { color:var(--warn); }
-  .names { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:8px; margin-top:10px; }
-  .chip { display:inline-flex; align-items:center; gap:4px; background:var(--on); border-radius:20px; padding:3px 6px 3px 12px; }
-  .chip.bad { background:#fbe6d8; } .chip button { border:0; background:none; padding:0 6px; }
+  .soft { color:var(--soft); font-size:.92rem; } .warn { color:var(--warn); font-weight:600; }
+  .names { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:10px; margin-top:12px; }
+  .names button { border:0; color:#fff; font-weight:600; padding:16px 10px; background:var(--tile); }
+  .names button[hidden] { display:none; }
+  .chip { display:inline-flex; align-items:center; gap:4px; background:#e9e6fb; border-radius:20px; padding:3px 6px 3px 12px; }
+  .chip.bad { background:#ffe4d5; } .chip button { border:0; background:none; padding:0 6px; }
   footer { text-align:center; padding:24px; }
   #version { border:0; background:none; color:var(--soft); font-size:.85rem; user-select:none; touch-action:manipulation; }
-  #msg { position:fixed; top:10px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 16px; border-radius:8px; display:none; z-index:2; width:max-content; max-width:92vw; }
-  @media print { .noprint, footer, #msg { display:none !important; } body { background:#fff; font-size:12px; } .card { break-inside:avoid; margin:4px 0; padding:8px; } }
+  #msg { position:fixed; top:10px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 16px; border-radius:12px; display:none; z-index:2; width:max-content; max-width:92vw; }
+  @media print { .noprint, header, footer, #msg { display:none !important; } body { background:#fff; font-size:12px; } .card { break-inside:avoid; margin:4px 0; padding:8px; box-shadow:none; border:1px solid #999; } }
 </style>
 </head>
 <body>
 <div id="msg" role="status"></div>
 <main id="app">Loading…</main>
-<footer><button id="version">Version 2.0</button></footer>
+<footer><button id="version">Version 2.1</button></footer>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
@@ -63,7 +71,6 @@ async function api(path, body) {
 async function load() {
   data = await api(`view?month=${month}&me=${me}${admin ? '&admin=1' : ''}`);
   month = data.month;
-  document.title = data.name + ' rota';
   render();
 }
 
@@ -74,8 +81,9 @@ async function act(path, body) {
 
 const nameOf = id => data.people.find(p => p.id === id)?.name;
 const byDate = list => list.reduce((out, s) => ((out[s.date] ||= []).push(s), out), {});
+const COLOURS = ['#be185d','#4338ca','#0f766e','#1d4ed8','#7e22ce','#c2410c','#15803d'];
 const days = (list, inner) => Object.entries(byDate(list)).map(([date, sessions]) =>
-  `<div class="card"><strong>${dayName(date)}</strong>${sessions.map(inner).join('')}</div>`).join('');
+  `<div class="card day" style="--day:${COLOURS[new Date(date + 'T12:00:00Z').getUTCDay()]}"><strong>${dayName(date)}</strong>${sessions.map(inner).join('')}</div>`).join('');
 
 function monthBar() {
   const limit = admin ? null : [data.today.slice(0, 7), data.last.slice(0, 7)];
@@ -90,30 +98,40 @@ function render() {
 }
 
 function renderNames() {
-  $('#app').innerHTML = `<h1>${esc(data.name)} rota</h1><p><strong>Tap your name</strong></p>
-    ${data.people.length ? `<input id="find" placeholder="Search names" style="width:100%">
-      <div class="names">${data.people.map(p => `<button data-me="${p.id}">${esc(p.name)}</button>`).join('')}</div>`
+  $('#app').innerHTML = `<header><h1>📚 Library rota</h1></header>
+    ${data.people.length ? `<p><strong>Who are you? Tap your name.</strong></p>
+      ${data.people.length > 12 ? '<input id="find" placeholder="Search for your name">' : ''}
+      <div class="names">${data.people.map((p, i) => `<button data-me="${p.id}" style="--tile:${COLOURS[i % 7]}">${esc(p.name)}</button>`).join('')}</div>`
     : '<div class="card">No names have been added yet.</div>'}`;
+}
+
+// The months that can be booked, as one button each.
+function monthButtons() {
+  const out = [];
+  for (let d = new Date(data.today.slice(0, 7) + '-15T12:00:00Z'); d.toISOString().slice(0, 7) <= data.last.slice(0, 7); d.setUTCMonth(d.getUTCMonth() + 1)) {
+    const m = d.toISOString().slice(0, 7);
+    out.push(`<button data-month="${m}" class="${m === month ? 'on' : ''}">${fmt(m + '-01', { month:'short' })}</button>`);
+  }
+  return `<div class="row">${out.join('')}</div>`;
 }
 
 function renderBooking() {
   const open = data.sessions.filter(s => s.date >= data.today && s.date <= data.last);
   const mine = open.filter(s => s.people.includes(me));
-  $('#app').innerHTML = `<h1>${esc(data.name)} rota</h1>
-    <div class="row spread"><span>Hello <strong>${esc(nameOf(me))}</strong></span><button class="link" id="notme">Not you?</button></div>
-    <p class="soft">Tap <strong>Book</strong> to put yourself down. You can book up to ${dayName(data.last)}.</p>
-    ${monthBar()}
-    ${mine.length ? `<div class="card"><strong>Your shifts this month</strong>${mine.map(s => `<div>${dayName(s.date)}, ${hours(s)}</div>`).join('')}
+  $('#app').innerHTML = `<header><h1>Hi ${esc(nameOf(me))} 👋</h1><button id="notme">Not you?</button></header>
+    ${monthButtons()}
+    ${mine.length ? `<div class="card"><strong>⭐ Your shifts</strong>${mine.map(s => `<div>${fmt(s.date, { weekday:'short', day:'numeric', month:'short' })}, ${hours(s)}</div>`).join('')}
       <button class="link" id="ics">Add to my calendar</button></div>` : ''}
     ${days(open, s => {
-      const booked = s.people.includes(me), full = s.people.length >= s.need;
-      const button = booked ? `<button class="on" data-cancel="${s.date}|${s.slot}">✓ Booked · Cancel</button>`
-        : full ? '<button disabled>Full</button>'
+      const booked = s.people.includes(me), left = s.need - s.people.length;
+      const button = booked ? `<button class="booked" data-cancel="${s.date}|${s.slot}">✓ Booked<small>tap to cancel</small></button>`
+        : left <= 0 ? '<button disabled>Full</button>'
         : s.blocked ? '<button disabled>Unavailable</button>'
-        : `<button class="main" data-book="${s.date}|${s.slot}">Book</button>`;
-      return `<div class="session row spread"><div><div>${hours(s)}</div>
-        <div>${esc(s.people.map(nameOf).filter(Boolean).join(', ') || 'Nobody yet')}</div>
-        <div class="soft ${full ? '' : 'warn'}">${full ? 'Full' : `${s.need - s.people.length} more needed`}</div></div>${button}</div>`;
+        : `<button class="book" data-book="${s.date}|${s.slot}">Book</button>`;
+      const names = s.people.map(nameOf).filter(Boolean).join(', ');
+      return `<div class="session row spread"><div><div><strong>${hours(s)}</strong></div>
+        ${names ? `<div>${esc(names)}</div>` : ''}
+        ${left > 0 ? `<div class="soft warn">${left} ${left === 1 ? 'space' : 'spaces'} left</div>` : ''}</div>${button}</div>`;
     }) || '<div class="card">Nothing left to book this month.</div>'}`;
 }
 
@@ -138,12 +156,11 @@ function renderAdmin() {
           <select class="noprint" data-add="${s.date}|${s.slot}" aria-label="Add someone"><option value="">+ Add</option>
             ${data.people.filter(p => !s.people.includes(p.id)).map(p => `<option value="${p.id}">${esc(p.name)}${clash(p.id, s.date) ? ' ⚠ clash' : ''}</option>`).join('')}</select></div></div>`)}`;
   } else {
-    body = `<form class="card" id="libname"><label>Library name <input name="name" value="${esc(data.name)}" maxlength="60" required></label> <button>Save</button></form>
-      <form id="times">${data.times.map(timeRow).join('')}<div class="row"><button type="button" id="addtime">+ Add session</button><button class="main">Save times</button></div></form>
+    body = `<form id="times">${data.times.map(timeRow).join('')}<div class="row"><button type="button" id="addtime">+ Add session</button><button class="main">Save times</button></div></form>
       <div class="card"><strong>Closed days</strong><div class="row">${data.closed.filter(d => d >= data.today).sort().map(d => `<span class="chip">${dayName(d)}<button data-open="${d}" aria-label="Reopen">✕</button></span>`).join('')}
         <input type="date" id="closed" min="${data.today}" aria-label="Date to close"><button id="close">Mark closed</button></div></div>`;
   }
-  $('#app').innerHTML = `<div class="row spread noprint"><h1>Admin</h1><button class="main" id="done">Done</button></div>
+  $('#app').innerHTML = `<header><h1>⚙️ Admin</h1><button id="done">Done</button></header>
     <div class="row noprint">${tabs.map(([id, label]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}">${label}</button>`).join('')}</div>${body}`;
 }
 
@@ -159,7 +176,7 @@ function calendar() {
   const at = (d, t) => d.replace(/-/g, '') + 'T' + t.replace(':', '') + '00';
   const events = data.sessions.filter(s => s.people.includes(me) && s.date >= data.today).map(s =>
     ['BEGIN:VEVENT', `UID:${s.date}-${s.slot}-${me}@rota`, `DTSTAMP:${at(s.date, s.start)}Z`, `DTSTART:${at(s.date, s.start)}`, `DTEND:${at(s.date, s.end)}`,
-     `SUMMARY:${data.name.replace(/[\\;,]/g, '\\$&')} volunteering`, 'END:VEVENT'].join('\r\n'));
+     'SUMMARY:Library volunteering', 'END:VEVENT'].join('\r\n'));
   const file = new Blob([['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//library-rota//EN', ...events, 'END:VCALENDAR'].join('\r\n')], { type:'text/calendar' });
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: `rota-${month}.ics` });
   a.click(); URL.revokeObjectURL(a.href);
@@ -176,6 +193,7 @@ function wire() {
   on('[data-move]', el => { const d = new Date(month + '-15T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + +el.dataset.move); month = d.toISOString().slice(0, 7); load(); });
   on('[data-book]', el => { el.disabled = true; return act('book', { id: me, ...slot(el.dataset.book) }); });
   on('[data-cancel]', el => confirm('Cancel this shift?') && act('cancel', { id: me, ...slot(el.dataset.cancel) }));
+  on('[data-month]', el => { month = el.dataset.month; load(); });
   on('#ics', calendar);
 
   on('#done', () => { admin = false; month = ''; load(); });
@@ -188,12 +206,11 @@ function wire() {
   each('[data-add]', el => el.onchange = () => el.value && act('book', { admin: true, id: el.value, ...slot(el.dataset.add) }));
   on('#print', () => print());
   on('#copy', async () => {
-    await navigator.clipboard.writeText(`${data.name} rota\n` + Object.entries(byDate(data.sessions)).map(([d, list]) =>
+    await navigator.clipboard.writeText('Library rota\n' + Object.entries(byDate(data.sessions)).map(([d, list]) =>
       `\n${dayName(d)}\n` + list.map(s => `${hours(s)}: ${s.people.map(nameOf).filter(Boolean).join(', ') || 'NEEDED'}`).join('\n')).join('\n'));
     say('Copied. Paste it into an email or WhatsApp.');
   });
 
-  each('#libname', f => f.onsubmit = async e => { e.preventDefault(); await act('name', { name: f.querySelector('input').value }); say('Saved.'); });
   const deletes = () => on('[data-del]', el => el.closest('.time').remove());
   deletes();
   on('#addtime', el => { el.closest('.row').insertAdjacentHTML('beforebegin', timeRow()); deletes(); });

@@ -73,7 +73,7 @@ async function view(db, url, today) {
     blocked: blockedDates.has(s.date),
   }));
   return {
-    name: await setting(db, 'name', 'Library'), month, today, last: lastBookable(today), people, sessions,
+    month, today, last: lastBookable(today), people, sessions,
     ...(admin && { apart: pairs.map(p => [p.a, p.b]), times, closed }),
   };
 }
@@ -137,8 +137,6 @@ async function change(db, path, body, today) {
     const closed = (await setting(db, 'closed', [])).filter(d => d !== date && d >= today);
     return save(db, 'closed', body.on ? [...closed, date] : closed);
   }
-
-  if (path === 'name') return save(db, 'name', text(body.name, 60) || 'Library');
 
   throw new Fail(404, 'Not found.');
 }
